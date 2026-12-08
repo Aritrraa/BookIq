@@ -1,321 +1,127 @@
-# BookIQ
+# BookIQ — Agentic RAG Book Discovery & Management System
 
-A full-stack AI-powered book management system with **LangGraph agentic RAG**, automated scraping, and intelligent insights.
+**Full-stack AI-powered book library and retrieval platform built with Django REST Framework, React, ChromaDB, LangGraph, and Groq.**
 
----
-
-## Tech Stack
-| Layer      | Technology                                      |
-|------------|------------------------------------------------|
-| Backend    | Django 4.2 + Django REST Framework              |
-| Database   | SQLite (metadata) + ChromaDB (vectors)          |
-| AI/LLM     | Groq API (llama-3.3-70b-versatile)              |
-| Agent      | LangGraph (stateful multi-step RAG agent)       |
-| Embeddings | sentence-transformers (all-MiniLM-L6-v2)        |
-| Scraping   | requests + BeautifulSoup4 + Selenium (optional) |
-| Frontend   | React 18 + Vite + Vanilla CSS                   |
-| Caching    | Django file-based cache                         |
+[GitHub Repository](https://github.com/Aritrraa/BookIq)
 
 ---
 
-## Architecture
+## Problem Statement
+
+Traditional catalog search relies on keyword matching and misses thematic or comparative reader queries. Single-pass RAG pipelines also fail when vector retrieval returns sparse or low-relevance chunks without fallback or grounding checks.
+
+---
+
+## Implementation Status (Public GitHub vs. Local Workspace)
+
+| Feature | Status | Evidence |
+| :--- | :--- | :--- |
+| **Django 4.2 + DRF Book CRUD, Stats & Caching** | `IMPLEMENTED AND VERIFIED` *(Public `main`)* | `backend/books/models.py`, `views.py`, `serializers.py`, `urls.py` |
+| **3-Tier Smart Chunking + ChromaDB + `all-MiniLM-L6-v2`** | `IMPLEMENTED AND VERIFIED` *(Public `main`)* | `backend/books/ai_service.py` (`smart_chunk`, `store_book_embeddings`, `similarity_search`) |
+| **5-Node LangGraph RAG (`classify -> search -> evaluate -> enrich/generate`)** | `IMPLEMENTED AND VERIFIED` *(Public `main`)* | `backend/books/agent.py` @ `245b09f1` |
+| **Automated Book Scraping (`requests` + `BeautifulSoup4` / optional Selenium)** | `IMPLEMENTED BUT NOT FULLY VERIFIED` *(Public `main`)* | `backend/books/scraper.py` (network scraper not run live during audit) |
+| **Auth Endpoints (`/api/auth/register/`, `/login/`, `/me/`)** | `IMPLEMENTED BUT NOT FULLY VERIFIED` *(Public `main`)* | `backend/books/views.py`, `middleware.py` |
+| **Corrective RAG (`critique` node + query reformulation retry)** | `LOCAL-ONLY IMPLEMENTATION` | `C:\Users\KIIT\Desktop\bookiq\backend\books\agent.py` (`evaluate_answer`, `should_retry`; uncommitted) |
+| **SQLite GraphRAG (`GraphEntity`, `GraphRelationship`) & `RAGQueryLog`** | `LOCAL-ONLY IMPLEMENTATION` | `C:\Users\KIIT\Desktop\bookiq\backend\books\migrations\0003_*.py`, `0004_*.py`, `ObservabilityPage.jsx` (uncommitted) |
+| **API Automated Tests (`backend/books/tests/test_api.py`)** | `IMPLEMENTED BUT NOT FULLY VERIFIED` *(Local workspace)* | `C:\Users\KIIT\Desktop\bookiq\backend\books\tests\test_api.py` (`Ran 3 tests in 69.133s — OK`, fallback path used because local `GROQ_API_KEY` returned `401 Invalid API Key`; `0` tests on GitHub `main`) |
+
+---
+
+## System Architecture
+
+### Public GitHub (`main` @ `245b09f1`)
+```mermaid
+flowchart LR
+    UI[React 18 + Vite\nDashboard / Library / Ask] -->|Axios REST| API[Django 4.2 + DRF\n/api/books/ask/]
+    API --> C[classify\nGroq llama-3.3-70b-versatile]
+    C --> S[search\nChromaDB + all-MiniLM-L6-v2]
+    S --> E[evaluate\nscore >= 0.15]
+    E -->|chunks found| G[generate\nGroq Answer + Citations]
+    E -->|no good chunks| EN[enrich\nSQLite Book Metadata]
+    EN --> G
+    G --> UI
 ```
-bookiq/
-├── backend/              # Django REST Framework
-│   ├── bookiq/           # Project config (settings, urls)
-│   └── books/
-│       ├── models.py         # Book + ScrapeLog models
-│       ├── views.py          # All API endpoints
-│       ├── serializers.py    # DRF serializers
-│       ├── scraper.py        # Web scraper (requests + Selenium fallback)
-│       ├── ai_service.py     # Groq AI + ChromaDB RAG pipeline
-│       ├── agent.py          # LangGraph multi-step agent
-│       └── management/commands/
-│           ├── seed_books.py          # Seed sample books
-│           ├── embed_books.py         # Generate ChromaDB embeddings
-│           └── enrich_descriptions.py # AI-expand descriptions for richer RAG
-└── frontend/             # React + Vanilla CSS
-    └── src/
-        ├── pages/            # Dashboard, BooksPage, BookDetail, Ask, Upload
-        ├── components/       # Navbar, BookCard, shared UI
-        └── services/api.js   # Axios API layer
-```
+
+### Local Uncommitted Extension (`C:\Users\KIIT\Desktop\bookiq`)
+Adds `critique` (`evaluate_answer`) after `generate`/`enrich` with a conditional `should_retry` loop back to `search` (max 1 retry), plus SQLite `GraphEntity`/`GraphRelationship` lookup and `ObservabilityPage.jsx`.
 
 ---
 
-## Setup
+## Technology Stack
+
+- **Backend (`backend/requirements.txt`):** Python, Django `4.2.9`, `djangorestframework==3.14.0`, `django-cors-headers==4.3.1`, `python-dotenv==1.0.0`, SQLite
+- **AI / RAG:** `langgraph>=1.1.0`, `langchain-core>=1.3.0`, `groq==0.5.0` (`llama-3.3-70b-versatile`), `openai==1.30.1`, `chromadb==0.4.22`, `sentence-transformers==2.5.1` (`all-MiniLM-L6-v2`)
+- **Scraping:** `requests==2.31.0`, `beautifulsoup4==4.12.3`, `selenium==4.18.1`, `webdriver-manager==4.0.1`
+- **Frontend (`frontend/package.json`):** React `18.3.1`, Vite `5.4.2`, `axios`, `react-router-dom`, `react-markdown`, Tailwind CSS + Vanilla CSS
+
+---
+
+## API Endpoints (`backend/books/urls.py`)
+
+### Public `main`
+- `GET / POST /api/books/` · `GET /api/books/<id>/` · `GET /api/books/<id>/recommendations/`
+- `POST /api/books/ask/`
+- `POST / GET /api/scrape/` · `GET /api/stats/` · `GET /api/genres/`
+- `POST /api/auth/register/` · `POST /api/auth/login/` · `GET / PUT /api/auth/me/`
+
+### Local Uncommitted Additions
+- `POST /api/books/analyze-cover/` · `POST /api/books/<id>/generate-insights/` · `POST /api/books/generate-missing-insights/`
+- `GET /api/observability/logs/` · `GET /api/observability/stats/`
+
+---
+
+## Installation & Setup
 
 ### 1. Backend
 ```bash
-cd backend
-
-# Create virtual environment
+git clone https://github.com/Aritrraa/BookIq.git
+cd BookIq/backend
 python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-
-# Install dependencies
+source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-
-# Configure environment
 cp .env.example .env
-# Edit .env and add your GROQ_API_KEY (free at https://console.groq.com)
+```
 
-# Run migrations
+Configure `backend/.env` (never commit `.env`):
+```env
+GROQ_API_KEY=your_groq_api_key_here
+DJANGO_SECRET_KEY=replace-with-random-secret-key
+DEBUG=True
+```
+
+Initialize SQLite, seed books, and build ChromaDB embeddings:
+```bash
 python manage.py migrate
-
-# Seed sample data (25 books, works without scraping)
 python manage.py seed_books
-
-# Generate embeddings for RAG (downloads model on first run ~80MB)
 python manage.py embed_books --all
-
-# Optional: Enrich descriptions using AI for richer chunking
-python manage.py enrich_descriptions
-
-# Start server
 python manage.py runserver
 ```
 
-Backend runs at: **http://localhost:8000**
-
----
-
 ### 2. Frontend
 ```bash
-cd frontend
+cd ../frontend
 npm install
 npm run dev
 ```
 
-Frontend runs at: **http://localhost:5173**
+---
+
+## Screenshots
+
+All 6 PNG files are verified in `./screenshots/`:
+
+| Dashboard | Library | Book Detail |
+| :---: | :---: | :---: |
+| ![Dashboard](./screenshots/dashboard.png) | ![Library](./screenshots/library.png) | ![Book Detail](./screenshots/book-detail.png) |
+
+| Ask BookIQ | Add Book | Dashboard Overview |
+| :---: | :---: | :---: |
+| ![Ask BookIQ](./screenshots/ask.png) | ![Add Book](./screenshots/upload.png) | ![Dashboard 2](./screenshots/dashboard2.png) |
 
 ---
 
-## API Endpoints
+## Testing & Known Limitations
 
-### Books
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET  | `/api/books/` | List all books. Supports `?search=`, `?genre=`, `?sentiment=`, `?min_rating=`, `?sort=` |
-| GET  | `/api/books/<id>/` | Full book details with all AI fields |
-| POST | `/api/books/` | Create/upload a book (triggers AI processing + auto-embedding) |
-| GET  | `/api/books/<id>/recommendations/` | Get 4 similar books via RAG + genre matching |
-
-### AI & RAG
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/books/ask/` | LangGraph agent Q&A — `{"question": "...", "book_id": null, "history": []}` |
-
-### Scraping
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/scrape/` | Trigger scraping — `{"max_pages": 3, "use_selenium": false}` |
-| GET  | `/api/scrape/` | List recent scrape logs |
-
-### Stats
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/stats/` | Dashboard stats (total books, genre dist, sentiment dist) |
-| GET | `/api/genres/` | List all available genres |
-
----
-
-## LangGraph Agent Pipeline
-
-The Q&A system uses a **LangGraph stateful agent** that classifies each question and routes it through an intelligent multi-step graph:
-
-```
-User Question + Chat History
-         │
-         ▼
-   ┌──────────┐
-   │ CLASSIFY  │  Groq classifies: factual | recommendation | comparison | general
-   └────┬─────┘
-        ▼
-   ┌──────────┐
-   │  SEARCH   │  Embed query → ChromaDB similarity search (top-5/8 chunks)
-   └────┬─────┘
-        ▼
-   ┌──────────┐
-   │ EVALUATE  │  Filter by relevance score (>0.15)
-   └────┬─────┘
-        │
-   ┌────┴────────────────┐
-   │                     │
-   ▼ (good chunks)       ▼ (no chunks)
-┌──────────┐       ┌──────────┐
-│ GENERATE  │       │  ENRICH  │  Build context from DB metadata
-└──────────┘       └────┬─────┘
-                        ▼
-                  ┌──────────┐
-                  │ GENERATE  │  Groq generates answer with type-specific formatting
-                  └──────────┘
-```
-
-**Key features:**
-- **Question classification** adapts system prompts (comparisons get structured output, recommendations get numbered lists)
-- **Contextual search** combines chat history with current question for better vector retrieval
-- **Automatic fallback** from vector search to metadata when embeddings aren't available
-- **Conversation memory** — frontend sends last 6 messages, agent uses them for context
-
----
-
-## RAG Pipeline (Retrieval-Augmented Generation)
-
-BookIQ implements a full RAG pipeline that allows the AI to answer questions using actual book content rather than just its training data.
-
-### How RAG Works in BookIQ
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     INDEXING PHASE (one-time)                   │
-│                                                                 │
-│  Book Description ──► Smart Chunking ──► Sentence-Transformers  │
-│  (2500+ chars)        (300 words/chunk)   (all-MiniLM-L6-v2)   │
-│                              │                    │             │
-│                              ▼                    ▼             │
-│                        Text Chunks          384-dim Vectors     │
-│                              │                    │             │
-│                              └────────┬───────────┘             │
-│                                       ▼                         │
-│                              ChromaDB Collection                │
-│                              (persistent local store)           │
-└─────────────────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────────────────┐
-│                     QUERY PHASE (per question)                  │
-│                                                                 │
-│  User Question ──► Embed Question ──► Cosine Similarity Search  │
-│                    (same model)       (ChromaDB, top-5 results) │
-│                                              │                  │
-│                                              ▼                  │
-│                                    Ranked Chunks + Scores       │
-│                                    (filtered by score > 0.15)   │
-│                                              │                  │
-│                                              ▼                  │
-│                          Groq LLM generates answer with         │
-│                          chunk citations as context              │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-### What Are Chunks?
-
-Books are stored as long text descriptions. RAG works best when this text is split into smaller, focused pieces called **chunks**. Each chunk is independently searchable.
-
-**Example:** A 500-word book description gets split into 2 chunks of ~250 words each. When you ask "What is Room 101?", the system finds the specific chunk that mentions Room 101, rather than sending the entire description.
-
-### Smart Chunking Strategy
-
-The chunking logic in `ai_service.py` uses a 3-tier approach:
-
-| Priority | Method | How It Works | When It's Used |
-|----------|--------|-------------|----------------|
-| 1st | **Paragraph Split** | Splits on `\n\n` (double newlines) | Structured text with clear paragraphs |
-| 2nd | **Sentence Split** | Splits on `.!?` with regex | Text without paragraph breaks |
-| 3rd | **Word Sliding Window** | Fixed 300-word windows with 50-word overlap | Dense text with no punctuation breaks |
-
-**Chunk overlap** (50 words) ensures that concepts spanning two chunks aren't lost at the boundary.
-
-### Current Stats
-- **25 books** in the library
-- **~2500 characters** per description (AI-enriched)
-- **2 chunks per book = 50 total chunks** in ChromaDB
-- **384-dimensional vectors** per chunk (all-MiniLM-L6-v2)
-- **Relevance scores** range from 0.0 to 1.0 (cosine similarity)
-
-### Auto-Embedding Pipeline
-
-When a new book is added (via the Add Book page or scraper), the system automatically:
-
-1. **Saves the book** to SQLite immediately
-2. **Spawns a background thread** that:
-   - Generates AI summary, genre, sentiment, and tags via Groq
-   - Chunks the description text using smart chunking
-   - Encodes chunks with sentence-transformers
-   - Stores vectors in ChromaDB
-   - Marks `embeddings_stored = True`
-3. **Book is RAG-ready** within seconds — no manual steps needed
-
----
-
-## AI Features
-All generated by Groq (llama-3.3-70b-versatile):
-
-| Feature | How |
-|---------|-----|
-| **Summary** | 2-3 sentence summary from book description |
-| **Genre Classification** | Classifies into 20 genres from description |
-| **Sentiment Analysis** | Returns label (Positive/Neutral/Negative) + score (-1 to 1) |
-| **Thematic Tags** | 3-5 keyword tags |
-| **Recommendations** | RAG similarity + genre matching fallback |
-| **Auto-Embedding** | New books are automatically chunked & embedded in ChromaDB |
-
----
-
-## Frontend Pages
-| Page | Route | Description |
-|------|-------|-------------|
-| Dashboard | `/` | Stats, genre/sentiment charts, scrape trigger, recent books |
-| Library | `/books` | All books with search, filter, sort |
-| Book Detail | `/books/:id` | Full details + AI insights + recommendations |
-| Ask BookIQ | `/ask` | LangGraph agent chat with graph trace display |
-| Add Book | `/upload` | Manual book entry form (auto-generates AI insights + embeddings) |
-
----
-
-### Dashboard
-![Dashboard](./screenshots/dashboard.png)
-![Dashboard](./screenshots/dashboard2.png)
-
-### Library Page
-![Library](./screenshots/library.png)
-
-### Book Detail Page
-![Book Detail](./screenshots/book-detail.png)
-
-### Ask BookIQ (AI Chat)
-![Ask BookIQ](./screenshots/ask.png)
-
-### Add Book Page
-![Add Book](./screenshots/upload.png)
-
----
-## UI Screenshots
-
-### Dashboard
-![Dashboard](./screenshots/dashboard.png)
-![Dashboard](./screenshots/dashboard2.png)
-
-
-### Library Page
-![Library](./screenshots/library.png)
-
-### Book Detail Page
-![Book Detail](./screenshots/book-detail.png)
-
-### Ask BookIQ (AI Chat)
-![Ask BookIQ](./screenshots/ask.png)
-
-### Add Book Page
-![Add Book](./screenshots/upload.png)
-
----
-
-
-## Caching
-- **Scraped HTML**: File-cached in `scrape_cache/` (24h TTL) — avoids redundant HTTP requests
-- **Recommendations**: Django cache (1h TTL per book)
-- **Q&A results**: Django cache (30min per unique question+book combo, bypassed when conversation history is present)
-- **Dashboard stats**: Django cache (5min)
-
----
-
-## Notes for Evaluators
-- The app works immediately after `python manage.py seed_books` — no scraping required
-- Run `python manage.py embed_books --all` to activate the full RAG pipeline
-- Scraping is async (background thread) so the API returns immediately
-- AI processing is async per book — the book is saved first, insights + embeddings added in background
-- ChromaDB is a persistent local vector store (no external service needed)
-- If `GROQ_API_KEY` is not set, the app still works — AI fields will be empty but metadata queries still function
-- The LangGraph agent trace is visible under each chat response (shows: classify → search → evaluate → generate)
-- Selenium is optional — the scraper falls back to `requests` automatically
+- **Tests (`3` local DRF API tests executed; `0` on GitHub `main`):** Public `main` contains **0 automated tests**. Running the uncommitted local workspace suite (`python manage.py test books.tests.test_api` via `bookiq\venv`) returned **`Ran 3 tests in 69.133s — OK`**, exercising fallback behavior because live Groq returned `401 Invalid API Key` (and emitting `[Observability] Failed to save RAGQueryLog: database table is locked`); live Groq generation remains **blocked on valid credentials**.
+- **Deployment:** Not deployed (`local-only`).
+- **Configuration & Hygiene:** `backend/bookiq/settings.py` defaults to `DEBUG=True`, `ALLOWED_HOSTS=["*"]`, `CORS_ALLOW_ALL_ORIGINS=True`, and an insecure fallback `SECRET_KEY`. `UserProfile.groq_api_key` is persisted unencrypted in SQLite. 4 study guides remain tracked on `main` (`backend/scrape_cache/` is untracked and gitignored).
